@@ -164,6 +164,6 @@
         </plugins>
     </build>
     <properties>
-        <maven.compiler.release>24</maven.compiler.release>
+        <maven.compiler.release>25</maven.compiler.release>
     </properties>
 </project>

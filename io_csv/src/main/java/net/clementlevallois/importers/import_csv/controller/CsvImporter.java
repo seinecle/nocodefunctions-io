@@ -70,6 +70,10 @@ public class CsvImporter {
         return sheets;
     }
 
+    /**
+     * Extracts the selected zero-based column, including the first row for either header setting.
+     * Rows missing the column are skipped. A present, empty field contributes an empty line.
+     */
     public String importCsvFileToSimpleLines(byte[] bytes, int colIndex, boolean hasHeaders) {
         StringBuilder result = new StringBuilder();
         CsvParserSettings settings = new CsvParserSettings();
@@ -78,34 +82,15 @@ public class CsvImporter {
         CsvParser parser = new CsvParser(settings);
 
         try (Reader reader = Chardet.decode(new ByteArrayInputStream(bytes), StandardCharsets.UTF_8)) {
-            List<String[]> rows = parser.parseAll(reader);
-
-            if (rows.isEmpty()) {
-                return "";
-            }
-
-            int startRow = 0;
-            if (hasHeaders) {
-                // Add the header from the selected column if it exists and hasHeaders is true
-                String[] firstLine = rows.getFirst();
-                if (colIndex >= 0 && colIndex < firstLine.length) {
-                    String header = firstLine[colIndex];
-                    result.append(cleanAndSanitize(header)).append(System.lineSeparator());
-                }
-                startRow = 1; // Start processing from the second row (data rows)
-            }
-
-            // Iterate through the rows, starting from 'startRow'
-            for (int j = startRow; j < rows.size(); j++) {
-                String[] row = rows.get(j);
+            for (String[] row : parser.iterate(reader)) {
                 if (colIndex >= 0 && colIndex < row.length) {
-                    String field = row[colIndex];
-                    result.append(cleanAndSanitize(field)).append(System.lineSeparator());
+                    result.append(cleanAndSanitize(row[colIndex])).append(System.lineSeparator());
                 }
             }
-            parser.stopParsing();
         } catch (IOException ex) {
             System.err.println("Error when reading CSV file: " + ex.getMessage());
+        } finally {
+            parser.stopParsing();
         }
         return result.toString();
     }

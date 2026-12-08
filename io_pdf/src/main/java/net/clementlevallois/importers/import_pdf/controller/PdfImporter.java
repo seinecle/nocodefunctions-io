@@ -6,8 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import net.clementlevallois.importers.model.CellRecord;
 import net.clementlevallois.importers.model.ColumnModel;
 import net.clementlevallois.importers.model.SheetModel;
@@ -22,11 +20,6 @@ import org.apache.pdfbox.text.PDFTextStripper;
  * @author LEVALLOIS
  */
 public class PdfImporter {
-
-    static {
-        Logger pdfboxLogger = Logger.getLogger("org.apache.pdfbox");
-        pdfboxLogger.setLevel(Level.SEVERE);
-    }
 
     public String importPdfFileToSimpleLines(InputStream is) {
         Map<Integer, String> lines = new TreeMap();
@@ -49,7 +42,6 @@ public class PdfImporter {
                     }
                 }
             }
-            doc.close();
 
             /* this step addresses the case of text imported from a PDF source.
             
@@ -107,7 +99,6 @@ public class PdfImporter {
                     }
                 }
             }
-            doc.close();
 
             /* this step addresses the case of text imported from a PDF source.
             

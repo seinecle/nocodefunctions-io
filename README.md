@@ -1,24 +1,29 @@
-# Nocode functions: the repo holding i/o processes
+# File import and export libraries
 
-Visit [Nocodefunctions](https://nocodefunctions.com) which is the web app making use of these processes
+The [I/O parent POM](pom.xml) builds eight modules. Callers pass files, bytes or text to the format-specific Java API.
 
-In this "parent" repo for all i/o processes, you will find:
+| Module | Input and result |
+|---|---|
+| [io_model](io_model/) | `SheetModel` groups `CellRecord` values by row and column. Use `getCellRecord(rowIndex, colIndex)` to look up a cell. |
+| [io_csv](io_csv/) | `CsvImporter.importCsvFile` reads bytes into sheets. `importCsvFileToSimpleLines` returns one selected column as text. |
+| [io_txt](io_txt/) | `TxtImporter.importSimpleLinesInTextFile` decodes bytes, cleans each line and returns newline-separated text. |
+| [io_json](io_json/) | `JsonImporter.importJsonFileToSimpleLines(bytes, jsonKey)` traverses objects and arrays to extract matching values as lines. A JSON parsing error returns the string `"{}"`. |
+| [io_xlsx](io_xlsx/) | `ExcelReader` lists worksheet names, extracts a column or reads sheets. `ExcelSaver` returns workbook bytes for outputs including Umigon results and topic assignments. |
+| [io_pdf](io_pdf/) | `PdfImporter` reads text from a stream. `PdfExtractorByRegion` returns a sheet for a selected region. `PdfToPngConverter.convertPdfFileToPngs` returns PNG byte arrays. |
+| [io_html](io_html/) | `HtmlImporter` fetches page text and links. `SimpleWebCrawler` crawls a domain. `WikipediaClient` queries Wikipedia. |
+| [io_gexf](io_gexf/) | `GetNamesOfNodeAttributes.returnNamesOfNodeAttributes()` returns JSON mapping column indexes (as strings) to node attribute titles. |
 
-- the data structure (the model) common to all i/o functions. Please visit the folder "[DataImportModel](https://github.com/seinecle/nocodefunctions-io/tree/main/DataImportModel)".
+For a CSV change, run `mvn -pl :io_csv -am clean test` from the repository root. The column API uses zero-based indexes and includes the first row for either value of `hasHeaders`. It skips rows missing that column. The sheet API keeps row and column coordinates for the caller.
 
-- the file 'pom.xml' which defines the versions of all the dependencies shared by the io processes
+The PDF importer has separate calls for continuous text and text with page markers. The PDF test builds a two-page document in memory and checks both outputs. Wikipedia client tests use a loopback HTTP fixture to exercise request construction, JSON parsing and cache behavior.
 
-- one function which [extracts text from specific regions in pdf files](https://github.com/seinecle/nocodefunctions-io/blob/main/import_pdf/src/main/java/net/clementlevallois/importers/import_pdf/controller/PdfExtractorByRegion.java). Formally, this function should be hosted elsewhere, but I keep it here as it is really about file reading and parsing. 
+## Application boundary
+
+The adjacent [NocodeImportWebServices](NocodeImportWebServices/) directory contains a Javalin adapter outside the I/O reactor. The nocodefunctions application builds its own copy of this adapter. Change serving behavior in the source the application builds. Format parsing and its tests belong in the library. Wikipedia and crawling are outbound data access performed by `io_html`.
 
 # License
 
-All resources in this repo are licensed '[Creative Commons Attribution 4.0 International Public License](https://creativecommons.org/licenses/by/4.0/)', which essentially means that **the code and the assets of these processes can be used and modified including for commercial purposes, provided an attribution is made to the author (Clement Levallois)**.
-
-
-# The two other essential repos of nocodefunctions:
-
-- [the web front](https://github.com/seinecle/nocodefunctions-web-app)
-- [the data analysis functions](https://github.com/seinecle/functions-model-and-parent-build). 
+[MIT License](LICENSE).
 
 # Author
 

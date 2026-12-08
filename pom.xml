@@ -8,6 +8,14 @@
     <version>1.0</version>
     <packaging>pom</packaging>
 
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/license/mit</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
     <name>io parent build</name>
       
                   
@@ -127,6 +135,19 @@
     </dependencyManagement>
       
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.basedir}/..</directory>
+                <targetPath>META-INF</targetPath>
+                <includes>
+                    <include>LICENSE</include>
+                    <include>THIRD-PARTY-NOTICES.md</include>
+                </includes>
+            </resource>
+        </resources>
         <pluginManagement>
             <plugins>
                 <plugin>
@@ -146,10 +167,6 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>3.1.2</version>
-                    <configuration>
-                        <disableXmlReport>true</disableXmlReport>
-                        <useFile>false</useFile>
-                    </configuration>
                 </plugin>
                 <!-- plug-in configuration to put into your parent POM for avoiding any usages of outdated log4j2 versions,
                 some of which are subject to the RCE CVE-2021-44228 ("Log4Shell") -->

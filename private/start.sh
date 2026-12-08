@@ -1,5 +1,6 @@
 #!/bin/bash
-cd /home/waouh/nocodeapp-web/api
+DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+cd "$DIR/../api"
 
 # Kill existing process and wait for it to terminate completely
 pkill -f "import-api" || true
@@ -12,4 +13,4 @@ while pgrep -f "import-api" > /dev/null; do
 done
 
 rm -f nohup.out
-nohup java -Dname=import-api --enable-preview -jar NocodeIOWebServices-1.0.jar net.clementlevallois.nocodeimportwebservices.APIController > /home/waouh/nocodeapp-web/io/nohup.out 2>&1 &
+nohup java -Dname=import-api --enable-preview -jar NocodeIOWebServices-1.0.jar net.clementlevallois.nocodeimportwebservices.APIController > "$DIR/../io/nohup.out" 2>&1 &

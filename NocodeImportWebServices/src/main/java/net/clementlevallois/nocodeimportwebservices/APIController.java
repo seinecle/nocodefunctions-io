@@ -43,11 +43,21 @@ public class APIController {
         Properties props = new Properties();
         props.load(new FileInputStream("private/props.properties"));
 
-        boolean isLocal = System.getProperty("os.name").toLowerCase().contains("win");
-        if (isLocal) {
-            tempFilesFolder = Path.of(props.getProperty("pathToTempFilesWindows"));
+        String tempFolderProp = System.getProperty("nocode.temp.folder");
+        if (tempFolderProp == null || tempFolderProp.isBlank()) {
+            tempFolderProp = System.getenv("NOCODE_TEMP_FOLDER");
+        }
+        
+        if (tempFolderProp != null && !tempFolderProp.isBlank()) {
+            tempFilesFolder = Path.of(tempFolderProp);
         } else {
-            tempFilesFolder = Path.of(props.getProperty("pathToTempFilesLinux"));
+            // Fallback to previous logic
+            boolean isLocal = System.getProperty("os.name").toLowerCase().contains("win");
+            if (isLocal) {
+                tempFilesFolder = Path.of(props.getProperty("pathToTempFilesWindows"));
+            } else {
+                tempFilesFolder = Path.of(props.getProperty("pathToTempFilesLinux"));
+            }
         }
         
 

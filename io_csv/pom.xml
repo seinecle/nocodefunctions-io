@@ -29,6 +29,11 @@
             <groupId>com.sigpwned</groupId>
             <artifactId>chardet4j</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
     <properties>
         <exec.mainClass>net.clementlevallois.import_csv.controller.CsvImporter</exec.mainClass>

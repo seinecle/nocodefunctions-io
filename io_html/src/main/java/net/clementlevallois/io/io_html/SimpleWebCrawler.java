@@ -1,5 +1,6 @@
 /*
- * Copyright Clement Levallois 2021-2023. License Attribution 4.0 Intertnational (CC BY 4.0)
+ * Copyright Clement Levallois 2021-2023
+ * SPDX-License-Identifier: MIT
  */
 package net.clementlevallois.io.io_html;
 
@@ -142,26 +143,29 @@ public class SimpleWebCrawler implements PageProcessor {
     private void processSitemapPage(Page page) {
         List<String> sitemapUrls = new ArrayList<>();
 
-        // Try namespace-aware XPath first
-        sitemapUrls.addAll(page.getHtml()
-                .xpath("//*[namespace-uri()='" + SITEMAP_NAMESPACE + "' and local-name()='loc']/text()")
-                .all());
+        // Try simple XPath patterns first (work with most sitemaps)
+        sitemapUrls.addAll(page.getHtml().xpath("//loc/text()").all());
 
-        // If no results with namespace, try without
         if (sitemapUrls.isEmpty()) {
-            // Try standard links first
-            sitemapUrls.addAll(page.getHtml().links().all());
+            sitemapUrls.addAll(page.getHtml().xpath("//url/loc/text()").all());
+        }
+        if (sitemapUrls.isEmpty()) {
+            sitemapUrls.addAll(page.getHtml().xpath("//sitemapindex/sitemap/loc/text()").all());
+        }
+        if (sitemapUrls.isEmpty()) {
+            sitemapUrls.addAll(page.getHtml().xpath("//*[local-name()='sitemap']/*[local-name()='loc']/text()").all());
+        }
 
-            // Try various XPath patterns as fallback
-            if (sitemapUrls.isEmpty()) {
-                sitemapUrls.addAll(page.getHtml().xpath("//url/loc/text()").all());
-            }
-            if (sitemapUrls.isEmpty()) {
-                sitemapUrls.addAll(page.getHtml().xpath("//sitemapindex/sitemap/loc/text()").all());
-            }
-            if (sitemapUrls.isEmpty()) {
-                sitemapUrls.addAll(page.getHtml().xpath("//*[local-name()='sitemap']/*[local-name()='loc']/text()").all());
-            }
+        // Namespace-aware XPath as last resort (WebMagic's XPath engine often fails on namespace-uri())
+        if (sitemapUrls.isEmpty()) {
+            sitemapUrls.addAll(page.getHtml()
+                    .xpath("//*[namespace-uri()='" + SITEMAP_NAMESPACE + "' and local-name()='loc']/text()")
+                    .all());
+        }
+
+        // Fall back to extracting all links from the page
+        if (sitemapUrls.isEmpty()) {
+            sitemapUrls.addAll(page.getHtml().links().all());
         }
 
         // Filter and process URLs

@@ -23,7 +23,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.StructuredTaskScope;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -148,32 +147,26 @@ public class ImportPdfEndPoints {
                     Exceptions.printStackTrace(ex);
                 }
                 ConcurrentHashMap<String, SheetModel> results = new ConcurrentHashMap();
-                try (var scope = new StructuredTaskScope.ShutdownOnFailure()) {
-                    for (Path path : uploadedFiles) {
-                        scope.fork(() -> {
-                            String fileNameWithoutPrefix = path.getFileName().toString().replace(Globals.UPLOADED_FILE_PREFIX, "");
-                            try (InputStream is = Files.newInputStream(path)) {
-                                PdfExtractorByRegion pibr = new PdfExtractorByRegion();
-                                SheetModel data = pibr.extractTextFromRegionInPdf(
-                                        is,
-                                        fileNameWithoutPrefix,
-                                        request.isAllPages(),
-                                        request.getSelectedPage(),
-                                        request.getLeftCornerX(),
-                                        request.getLeftCornerY(),
-                                        request.getWidth(),
-                                        request.getHeight()
-                                );
-                                results.put(fileNameWithoutPrefix, data);
-                                return null;
-                            } catch (IOException ex) {
-                                throw ex;
-                            }
-                        });
-                    }
-
-                    scope.join();
-                    scope.throwIfFailed();  // rethrow first failure (cancels siblings)
+                try {
+                    uploadedFiles.parallelStream().forEach(path -> {
+                        String fileNameWithoutPrefix = path.getFileName().toString().replace(Globals.UPLOADED_FILE_PREFIX, "");
+                        try (InputStream is = Files.newInputStream(path)) {
+                            PdfExtractorByRegion pibr = new PdfExtractorByRegion();
+                            SheetModel data = pibr.extractTextFromRegionInPdf(
+                                    is,
+                                    fileNameWithoutPrefix,
+                                    request.isAllPages(),
+                                    request.getSelectedPage(),
+                                    request.getLeftCornerX(),
+                                    request.getLeftCornerY(),
+                                    request.getWidth(),
+                                    request.getHeight()
+                            );
+                            results.put(fileNameWithoutPrefix, data);
+                        } catch (IOException ex) {
+                            throw new RuntimeException(ex);
+                        }
+                    });
                 } catch (Exception e) {
                     Exceptions.printStackTrace(e);
                     errorBuilder.add("-99", "Internal Server Error during PDF extraction: " + e.getMessage());
