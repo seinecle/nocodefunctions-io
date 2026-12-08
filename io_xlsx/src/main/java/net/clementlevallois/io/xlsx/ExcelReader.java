@@ -72,15 +72,14 @@ public class ExcelReader {
                 .rowCacheSize(100) // number of rows to keep in memory (defaults to 10)
                 .bufferSize(4096) // buffer size to use when reading InputStream to file (defaults to 1024)
                 .open(is)) {
-            int sheetNumber = 0;
             for (Sheet sheet : wb) {
-                sheetNumber++;
                 if (!sheet.getSheetName().equals(selectedSheetName)) {
                     continue;
                 }
-                int rowNumber = 0;
+                boolean skipHeader = hasHeaders;
                 for (Row r : sheet) {
-                    if (rowNumber == 0 && hasHeaders) {
+                    if (skipHeader) {
+                        skipHeader = false;
                         continue;
                     }
 
@@ -98,7 +97,6 @@ public class ExcelReader {
                         sb.append(returnStringValue);
                         sb.append(System.lineSeparator());
                     }
-                    rowNumber++;
                 }
             }
         } catch (IOException ex) {
@@ -121,14 +119,13 @@ public class ExcelReader {
                 .rowCacheSize(100) // number of rows to keep in memory (defaults to 10)
                 .bufferSize(4096) // buffer size to use when reading InputStream to file (defaults to 1024)
                 .open(is)) {
-            int sheetNumber = 0;
             for (Sheet sheet : wb) {
-                sheetNumber++;
                 if (!sheet.getSheetName().equals(selectedSheetName)) {
                     continue;
                 }
-                int rowNumber = 0;
+                int rowNumber = -1;
                 for (Row r : sheet) {
+                    rowNumber++;
                     if (rowNumber == 0 && hasHeaders) {
                         continue;
                     }
@@ -144,7 +141,6 @@ public class ExcelReader {
                         createArrayBuilder.add(returnStringValue);
                     }
                     linesBuilder.add(String.valueOf(rowNumber), createArrayBuilder);
-                    rowNumber++;
                 }
             }
         } catch (IOException ex) {
@@ -167,37 +163,12 @@ public class ExcelReader {
                 .rowCacheSize(100) // number of rows to keep in memory (defaults to 10)
                 .bufferSize(4096) // buffer size to use when reading InputStream to file (defaults to 1024)
                 .open(is)) {
-            int sheetNumber = 0;
             for (Sheet sheet : wb) {
-                sheetNumber++;
                 List<ColumnModel> headerNames = new ArrayList();
                 SheetModel sheetModel = new SheetModel();
                 sheetModel.setName(sheet.getSheetName());
-                int rowNumber = 0;
-
+                boolean firstRow = true;
                 for (Row r : sheet) {
-                    if (rowNumber == 0) {
-                        for (Cell cell : r) {
-                            if (cell == null) {
-                                continue;
-                            }
-                            int columnIndex = cell.getColumnIndex();
-                            int rowIndex = cell.getRowIndex();
-
-                            String cellStringValue = ExcelReader.returnStringValue(cell);
-                            cellStringValue = Jsoup.clean(cellStringValue, Safelist.basicWithImages().addAttributes("span", "style"));
-
-                            // adding the first line as a header
-                            ColumnModel cmHeader = new ColumnModel(String.valueOf(columnIndex), cellStringValue);
-                            headerNames.add(cmHeader);
-
-                            CellRecord cellRecord = new CellRecord(rowIndex, columnIndex, cellStringValue);
-                            sheetModel.addCellRecordToVariousDataStructures(cellRecord);
-                        }
-                        sheetModel.setTableHeaderNames(headerNames);
-                    }
-                    rowNumber++;
-
                     for (Cell cell : r) {
                         if (cell == null) {
                             continue;
@@ -206,11 +177,16 @@ public class ExcelReader {
                         String returnStringValue = ExcelReader.returnStringValue(cell);
                         returnStringValue = Jsoup.clean(returnStringValue, Safelist.basicWithImages().addAttributes("span", "style"));
 
+                        if (firstRow) {
+                            headerNames.add(new ColumnModel(String.valueOf(cell.getColumnIndex()), returnStringValue));
+                        }
                         CellRecord cellRecord = new CellRecord(cell.getRowIndex(), cell.getColumnIndex(), returnStringValue);
                         sheetModel.addCellRecordToVariousDataStructures(cellRecord);
 
                     }
+                    firstRow = false;
                 }
+                sheetModel.setTableHeaderNames(headerNames);
                 sheets.add(sheetModel);
             }
         } catch (IOException ex) {

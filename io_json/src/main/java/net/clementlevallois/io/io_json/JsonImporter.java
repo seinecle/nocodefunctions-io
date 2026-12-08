@@ -7,23 +7,30 @@ import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
-import jakarta.json.JsonReaderFactory;
 import jakarta.json.JsonValue;
 import jakarta.json.JsonWriter;
 import jakarta.json.JsonWriterFactory;
 import jakarta.json.stream.JsonGenerator;
+import jakarta.json.stream.JsonParser;
 import jakarta.json.stream.JsonParsingException;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.Reader;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.stream.IntStream;
 import java.util.List;
 import java.util.Map;
 import static java.util.stream.Collectors.toList;
@@ -76,69 +83,67 @@ public class JsonImporter {
         return sb.toString();
     }
 
-/**
-     * Imports a JSON object or array from a byte array into a JSON array stored in a file.
-     *
-     * - If the target file does not exist, it creates a new JSON array and adds the provided JSON structure as the first element.
-     * - If the target file already exists, it reads the existing JSON array, appends the new JSON structure, and overwrites the file.
-     * - The method is synchronized to ensure thread-safe file access.
-     *
-     * @param jsonObjectOrArrayAsBytes A byte array representing either a JsonObject or a JsonArray.
-     * @param jsonArrayPersistedAsFile The path to the file where the JSON array is or will be stored.
-     * persists the appended JsonArray to the provided path
-     * @throws IOException If an I/O error occurs during file reading or writing.
-     */
-    public synchronized void appendToPersistedJsonArray(byte[] jsonObjectOrArrayAsBytes, Path jsonArrayPersistedAsFile) throws IOException {
-        JsonReaderFactory readerFactory = Json.createReaderFactory(null);
-        JsonArray existingArray;
+    // FileChannel locks coordinate processes. Same-JVM contenders must wait before taking one.
+    private static final Object[] APPEND_LOCKS = IntStream.range(0, 64)
+            .mapToObj(index -> new Object()).toArray();
 
-        // Step 1: Check if the file exists and read its content.
-        if (Files.exists(jsonArrayPersistedAsFile) && Files.size(jsonArrayPersistedAsFile) > 0) {
-            try (InputStream fis = Files.newInputStream(jsonArrayPersistedAsFile);
-                 JsonReader jsonReader = readerFactory.createReader(fis)) {
-                // Read the root structure. It should be a JsonArray.
-                JsonValue readValue = jsonReader.readValue();
-                if (readValue.getValueType() == JsonValue.ValueType.ARRAY) {
-                    existingArray = (JsonArray) readValue;
-                } else {
-                    // If the file contains something other than an array, we handle it as an error
-                    // or decide on a recovery strategy. Here, we'll start a new array.
-                    System.err.println("Warning: File does not contain a valid JSON array. A new array will be created.");
-                    existingArray = Json.createArrayBuilder().build();
-                }
-            } catch (JsonException e) {
-                // Handle cases where the file is corrupt or not valid JSON.
-                System.err.println("Warning: Could not parse existing file content. A new array will be created. Error: " + e.getMessage());
-                existingArray = Json.createArrayBuilder().build();
+    /** Appends one JSON value atomically, retaining the existing array if parsing or writing fails. */
+    public void appendToPersistedJsonArray(byte[] jsonObjectOrArrayAsBytes, Path jsonArrayPersistedAsFile)
+            throws IOException {
+        JsonValue value;
+        InputStream input = new ByteArrayInputStream(jsonObjectOrArrayAsBytes);
+        // A single ASCII digit is valid JSON but too short for the provider's encoding detection.
+        try (JsonReader reader = jsonObjectOrArrayAsBytes.length == 1
+                ? Json.createReader(new InputStreamReader(input, StandardCharsets.UTF_8))
+                : Json.createReader(input)) {
+            value = reader.readValue();
+        }
+        Path absolute = jsonArrayPersistedAsFile.toAbsolutePath();
+        Path target = Files.exists(absolute) ? absolute.toRealPath()
+                : absolute.getParent().toRealPath().resolve(absolute.getFileName());
+        Path lockFile = target.resolveSibling("." + target.getFileName() + ".append.lock");
+        synchronized (APPEND_LOCKS[Math.floorMod(target.hashCode(), APPEND_LOCKS.length)]) {
+            // Keep the sidecar inode stable across atomic replacements and waiting writers.
+            try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                 FileLock lock = channel.lock()) {
+                appendWhileLocked(target, value);
             }
-        } else {
-            // If the file doesn't exist or is empty, start with an empty array.
-            existingArray = Json.createArrayBuilder().build();
         }
+    }
 
-        // Step 2: Parse the input byte array to get the new JSON value.
-        JsonValue newJsonValue;
-        try (JsonReader jsonReader = readerFactory.createReader(new ByteArrayInputStream(jsonObjectOrArrayAsBytes))) {
-            newJsonValue = jsonReader.readValue();
+    private static void appendWhileLocked(Path target, JsonValue value) throws IOException {
+        JsonArrayBuilder array = Json.createArrayBuilder();
+        if (Files.exists(target) && Files.size(target) > 0) {
+            try (InputStream input = Files.newInputStream(target); JsonParser parser = Json.createParser(input)) {
+                if (!parser.hasNext() || parser.next() != JsonParser.Event.START_ARRAY) {
+                    throw new IOException("Expected a JSON array in " + target);
+                }
+                array = Json.createArrayBuilder(parser.getArray());
+                if (parser.hasNext()) {
+                    throw new IOException("Unexpected data after JSON array in " + target);
+                }
+            } catch (JsonException ex) {
+                throw new IOException("Cannot append to invalid JSON array: " + target, ex);
+            }
         }
-
-        // Step 3: Create a new JsonArrayBuilder, add all existing elements, then the new one.
-        JsonArrayBuilder arrayBuilder = Json.createArrayBuilder();
-        for (JsonValue value : existingArray) {
-            arrayBuilder.add(value);
-        }
-        arrayBuilder.add(newJsonValue);
-        JsonArray finalArray = arrayBuilder.build();
-
-        // Step 4: Write the final array back to the file, overwriting it.
-        // We use pretty printing for readability.
-        Map<String, Object> properties = new HashMap<>(1);
-        properties.put(JsonGenerator.PRETTY_PRINTING, true);
-        JsonWriterFactory writerFactory = Json.createWriterFactory(properties);
-
-        try (OutputStream fos = Files.newOutputStream(jsonArrayPersistedAsFile);
-             JsonWriter jsonWriter = writerFactory.createWriter(fos, StandardCharsets.UTF_8)) {
-            jsonWriter.writeArray(finalArray);
+        array.add(value);
+        Path parent = target.getParent();
+        boolean posix = Files.getFileAttributeView(parent, PosixFileAttributeView.class) != null;
+        Path temporary = posix && Files.notExists(target)
+                ? Files.createTempFile(parent, ".json-append-", ".tmp",
+                        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-rw-rw-")))
+                : Files.createTempFile(parent, ".json-append-", ".tmp");
+        try {
+            JsonWriterFactory factory = Json.createWriterFactory(Map.of(JsonGenerator.PRETTY_PRINTING, true));
+            try (OutputStream output = Files.newOutputStream(temporary); JsonWriter writer = factory.createWriter(output)) {
+                writer.writeArray(array.build());
+            }
+            if (posix && Files.exists(target)) {
+                Files.setPosixFilePermissions(temporary, Files.getPosixFilePermissions(target));
+            }
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
         }
     }
 
